@@ -494,6 +494,8 @@ export class SessionTools {
 	#installedVibeToolNames = new Set<string>();
 	/** An MCP refresh landed while vibe narrowed the active set; vibe exit activates its manager tools. */
 	#vibeDeferredMcpRefresh = false;
+	/** Vibe mode keeps the host-configured MCP tools active, so manager refreshes are not deferred to vibe exit. */
+	#vibeKeepsMcp = false;
 	#builtInToolNames: Set<string>;
 	#hasNativeTool: SessionToolsOptions["hasNativeTool"];
 	#rpcHostToolNames = new Set<string>();
@@ -1254,9 +1256,13 @@ export class SessionTools {
 		return extensionRunner ? new ExtensionToolWrapper(wrapped, extensionRunner) : wrapped;
 	}
 
-	/** Installs and activates the ephemeral vibe tool set. */
-	activateVibeTools(baseToolNames: string[]): Promise<void> {
+	/**
+	 * Installs and activates the ephemeral vibe tool set. With `keepMcp` the MCP tools that are active now stay
+	 * active, and tools the MCP manager discovers later join them instead of waiting for vibe exit.
+	 */
+	activateVibeTools(baseToolNames: string[], options?: { keepMcp?: boolean }): Promise<void> {
 		return this.runToolRegistryMutation(async () => {
+			const keptMcp = options?.keepMcp ? this.getEnabledToolNames().filter(isMCPToolName) : [];
 			const createVibeTools = this.#createVibeTools;
 			if (!createVibeTools) {
 				throw new Error("Vibe tools are unavailable in this session.");
@@ -1275,13 +1281,15 @@ export class SessionTools {
 				this.#installedVibeToolNames.add(tool.name);
 			}
 
-			await this.#applyActiveToolsByName([...new Set([...baseToolNames, ...vibeToolNames])]);
+			this.#vibeKeepsMcp = options?.keepMcp === true;
+			await this.#applyActiveToolsByName([...new Set([...baseToolNames, ...keptMcp, ...vibeToolNames])]);
 		});
 	}
 
 	/** Uninstalls vibe tools and activates the replacement set. */
 	deactivateVibeTools(nextToolNames: string[]): Promise<void> {
 		return this.runToolRegistryMutation(async () => {
+			this.#vibeKeepsMcp = false;
 			this.#uninstallVibeTools();
 			await this.#applyActiveToolsByName([
 				...nextToolNames,
@@ -1295,6 +1303,7 @@ export class SessionTools {
 	removeVibeToolsPreservingActive(): Promise<void> {
 		return this.runToolRegistryMutation(async () => {
 			const removed = new Set(this.#installedVibeToolNames);
+			this.#vibeKeepsMcp = false;
 			this.#uninstallVibeTools();
 			const nextEnabled = this.getEnabledToolNames().filter(name => !removed.has(name));
 			await this.#applyActiveToolsByName([
@@ -3321,7 +3330,7 @@ export class SessionTools {
 		// Refresh replaces implementations, not an extension's selection; the
 		// apply below fixes the presentation order (`presentationOrder`).
 		// Names previously supplied by extensions keep their selection if ownership changes.
-		const vibeActive = this.#installedVibeToolNames.size > 0;
+		const vibeActive = this.#installedVibeToolNames.size > 0 && !this.#vibeKeepsMcp;
 		const nextActive = this.#getActiveNonMCPToolNames();
 		for (const name of this.#toolRegistry.keys()) {
 			if (

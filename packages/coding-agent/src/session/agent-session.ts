@@ -8730,8 +8730,8 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 	}
 
 	/** Installs and activates the ephemeral vibe tool set. */
-	activateVibeTools(baseToolNames: string[]): Promise<void> {
-		return this.#tools.activateVibeTools(baseToolNames);
+	activateVibeTools(baseToolNames: string[], options?: { keepMcp?: boolean }): Promise<void> {
+		return this.#tools.activateVibeTools(baseToolNames, options);
 	}
 
 	/** Uninstalls vibe tools and activates the replacement set. */

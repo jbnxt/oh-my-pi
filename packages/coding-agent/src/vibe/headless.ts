@@ -12,7 +12,22 @@ export function headlessVibeRequested(flag: boolean | undefined, env: Record<str
 	return value !== undefined && value !== "" && value !== "0" && value !== "false";
 }
 
+/** Environment switch that takes the MCP tools away from the headless director; they stay by default. */
+export const VIBE_MCP_ENV = "PI_VIBE_MCP";
+
+/**
+ * Whether a headless vibe run keeps the host-configured MCP tools. They are capabilities the host chose
+ * explicitly (`mcp.json`, `--only-mcp`), unlike the editing tools vibe mode removes, so they stay unless
+ * `PI_VIBE_MCP` is `0` or `false`. Workers inherit the same servers as any task subagent.
+ */
+export function headlessVibeKeepsMcp(env: Record<string, string | undefined>): boolean {
+	const value = env[VIBE_MCP_ENV]?.trim().toLowerCase();
+	return value !== "0" && value !== "false";
+}
+
 export interface HeadlessVibeOptions {
+	/** Keep the active MCP tools on the director (default true; see {@link headlessVibeKeepsMcp}). */
+	keepMcp?: boolean;
 	/** Workers a resumed session had parked come back idle with their conversations (the `/vibe` resume path). */
 	rehydrate?: boolean;
 }
@@ -46,7 +61,7 @@ export async function enterHeadlessVibeMode(session: AgentSession, options: Head
 	const previousTools = session.getEnabledToolNames();
 	const baseTools = ["read"];
 	if (session.hasBuiltInTool("todo")) baseTools.push("todo");
-	await session.activateVibeTools(baseTools);
+	await session.activateVibeTools(baseTools, { keepMcp: options.keepMcp !== false });
 	session.setVibeModeState({ enabled: true });
 	if (!alreadyJournaled) sessionManager.appendModeChange("vibe", { previousTools });
 }
