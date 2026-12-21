@@ -4,7 +4,7 @@
 
 ### Added
 
-- Added `--vibe` (and `PI_VIBE=1`) to start print, JSON and RPC sessions in vibe mode, the headless counterpart of the interactive `/vibe` command. A headless director keeps the active MCP tools (`PI_VIBE_MCP=0` removes them).
+- Added `--vibe` (and `PI_VIBE=1`) to start print, JSON and RPC sessions in vibe mode, the headless counterpart of the interactive `/vibe` command. A headless director keeps the active MCP tools (`PI_VIBE_MCP=0` removes them), and `PI_VIBE_MAX_WORKERS=<n>` caps the live workers of a vibe session.
 
 ## [19.4.9] - 2026-12-08
 
