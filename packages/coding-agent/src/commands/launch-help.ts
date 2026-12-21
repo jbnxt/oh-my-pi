@@ -119,6 +119,10 @@ export const launchHelp = {
 			description:
 				"Print mode: before exiting, wait for this run's background jobs and wake the session with each result, even when async.printWake is off; no time limit unless --max-time is set",
 		}),
+		vibe: Flags.boolean({
+			description:
+				"Print, JSON and RPC modes: start in vibe mode, as /vibe does (read-only director with persistent fast/good workers; also PI_VIBE=1). Needs tools and excludes plan and goal mode",
+		}),
 		"external-thinking": Flags.boolean({
 			description:
 				"Use a private scratchpad while disabling supported GPT, Claude, and Gemini reasoning (at your own risk: providers have flagged this request shape as abuse)",
