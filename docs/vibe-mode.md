@@ -19,7 +19,7 @@ Toggle it with the `/vibe` slash command:
 - Starting, deleting, forking, moving (including `/wt`), or handing off the session is rejected while vibe mode is active. Reset-style `/loop` actions are also blocked.
 - The status line shows a `Vibe` indicator while the mode is on; its token-rate display aggregates generating workers even while the director is idle.
 
-`/vibe` is an interactive-TUI command. The mode and worker lifecycle events are persisted with the parent session. Resuming a session whose current mode is `vibe` rehydrates completed workers as idle/parked sessions with their child transcripts; a turn interrupted by process restart is not resumed automatically. Explicitly killed or mode-exit workers stay terminal.
+`/vibe` is an interactive-TUI command; headless runs start the mode with `--vibe` (see [Headless runs](#headless-runs)). The mode and worker lifecycle events are persisted with the parent session. Resuming a session whose current mode is `vibe` rehydrates completed workers as idle/parked sessions with their child transcripts; a turn interrupted by process restart is not resumed automatically. Explicitly killed or mode-exit workers stay terminal.
 
 Switching to a saved session suspends the source scope: running worker turns are cancelled and queued directives are cleared, but the persisted child conversations are not tombstoned. Returning to that parent can rehydrate them; this differs from deliberately exiting `/vibe`.
 
@@ -63,3 +63,7 @@ Worker ids are scoped to the owning agent and parent session; a worker from anot
 7. Use `vibe_kill` for a finished/stuck worker. Exiting the mode kills the entire remaining scope.
 
 The director remains responsible for the final outcome: worker completion means the turn settled, not that its claims are correct.
+
+## Headless runs
+
+`omp -p --vibe "<directive>"`, `omp --mode json --vibe`, and `--mode rpc --vibe` (or `PI_VIBE=1`) perform the same entry as `/vibe` before the first prompt: the toolset becomes `read`, the optional parent `todo` and the five `vibe_*` tools, the director context is injected, and the mode is journaled on the session. Workers stay persistent while the process runs, so `vibe_send` reaches the same worker with its conversation intact. With `--resume`, workers the earlier process had parked come back idle, as on an interactive resume. The flag is refused with `--no-tools`, with plan or goal mode, and in the interactive TUI (use `/vibe` there). A headless run ends when the director's final reply ends; ask the director to `vibe_wait` for workers before it answers.

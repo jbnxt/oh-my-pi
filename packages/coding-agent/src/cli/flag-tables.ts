@@ -102,6 +102,8 @@ const BOOLEAN_FIELDS = {
 	"--advisor": "advisor",
 	/** Print mode: wake the session with background-job results before exiting, even when `async.printWake` is off. */
 	"--wait-async": "waitAsync",
+	/** Print, JSON and RPC modes: start the session in vibe mode (director plus persistent workers), like `/vibe`. */
+	"--vibe": "vibe",
 	"--external-thinking": "externalThinking",
 	"--prewalk": "prewalk",
 	"--no-prewalk": "noPrewalk",
