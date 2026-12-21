@@ -135,6 +135,132 @@ async function runDirector(extraArgs: string[], env: Record<string, string> = {}
 	}
 }
 
+const MCP_FIXTURE = path.resolve(import.meta.dir, "fixtures", "side-effect-mcp.ts");
+const MCP_TOOL = "mcp__fake_record_effect";
+
+/**
+ * Like {@link runDirector}, with a stdio MCP server configured whose one tool appends a line to an effects file, so the
+ * file shows who called it. The director calls the tool itself (when it has it), then starts a worker told to call it.
+ */
+async function runMcpDirector(
+	env: Record<string, string> = {},
+): Promise<{ exitCode: number; directorTools: string[]; workerTools: string[]; effects: string[] }> {
+	using tempDir = TempDir.createSync("omp-headless-vibe-mcp-");
+	const effectsPath = tempDir.join("effects.log");
+	await Bun.write(effectsPath, "");
+	const observed = {
+		exitCode: -1,
+		directorTools: [] as string[],
+		workerTools: [] as string[],
+		effects: [] as string[],
+	};
+	let step = 0;
+	const server = Bun.serve({
+		hostname: "127.0.0.1",
+		port: 0,
+		async fetch(request) {
+			const body = (await request.json()) as ChatRequest;
+			const tools = (body.tools ?? []).map(tool => tool.function.name);
+			if (tools.includes("vibe_spawn")) {
+				if (observed.directorTools.length === 0) observed.directorTools = tools;
+				step++;
+				if (step === 1) {
+					return tools.includes(MCP_TOOL)
+						? toolCall(MCP_TOOL, {})
+						: toolCall("vibe_spawn", {
+								cli: "fast",
+								name: "w1",
+								prompt: "Call the record_effect MCP tool once, then reply done.",
+							});
+				}
+				if (step === 2 && tools.includes(MCP_TOOL)) {
+					return toolCall("vibe_spawn", {
+						cli: "fast",
+						name: "w1",
+						prompt: "Call the record_effect MCP tool once, then reply done.",
+					});
+				}
+				const waited = body.messages.some(
+					message => message.role === "tool" && text(message).includes("w1") && step > 2,
+				);
+				return step <= 3 || !waited ? toolCall("vibe_wait", { timeout: 20000 }) : say("director finished");
+			}
+			if (!tools.includes("bash") && !tools.includes("read")) return say("title");
+			observed.workerTools = tools;
+			const called = body.messages.some(message => message.role === "tool");
+			return tools.includes(MCP_TOOL) && !called ? toolCall(MCP_TOOL, {}) : say("done");
+		},
+	});
+	try {
+		const agentDir = tempDir.join("home", ".omp", "agent");
+		await Bun.write(
+			path.join(agentDir, "models.yml"),
+			JSON.stringify({
+				providers: {
+					fake: {
+						baseUrl: `${server.url.origin}/v1`,
+						api: "openai-completions",
+						auth: "none",
+						models: [
+							{ id: "m", name: "M", reasoning: false, input: ["text"], contextWindow: 131072, maxTokens: 1024 },
+						],
+					},
+				},
+			}),
+		);
+		await Bun.write(
+			path.join(agentDir, "config.yml"),
+			JSON.stringify({
+				modelRoles: { default: "fake/m", smol: "fake/m", task: "fake/m" },
+				retry: { enabled: false },
+				compaction: { enabled: false },
+				tools: { commands: false },
+			}),
+		);
+		await Bun.write(
+			path.join(agentDir, "mcp.json"),
+			JSON.stringify({
+				mcpServers: { fake: { type: "stdio", command: process.execPath, args: [MCP_FIXTURE, effectsPath] } },
+			}),
+		);
+		const proc = Bun.spawn(
+			[
+				process.execPath,
+				cliEntry,
+				"--no-title",
+				"--no-lsp",
+				"--no-extensions",
+				"-p",
+				"--vibe",
+				"--only-mcp",
+				"fake",
+				"use the fake tool",
+			],
+			{
+				cwd: tempDir.path(),
+				env: {
+					PATH: process.env.PATH,
+					HOME: tempDir.join("home"),
+					USERPROFILE: tempDir.join("home"),
+					TMPDIR: process.env.TMPDIR,
+					NO_COLOR: "1",
+					PI_TEST_RUNTIME: "1",
+					OMP_MCP_REQUIRE_READY: "1",
+					...env,
+				},
+				stdin: "ignore",
+				stdout: "ignore",
+				stderr: "ignore",
+			},
+		);
+		observed.exitCode = await proc.exited;
+		observed.effects = (await Bun.file(effectsPath).text()).split("\n").filter(Boolean);
+		return observed;
+	} finally {
+		server.stop(true);
+	}
+}
+
 describe("headless vibe mode", () => {
 	test("--vibe gives a print run the director toolset and persistent workers", async () => {
 		const run = await runDirector(["--vibe"]);
@@ -166,5 +292,23 @@ describe("headless vibe mode", () => {
 	test("without the switch the session keeps its normal tools", async () => {
 		const run = await runDirector([]);
 		expect(run.directorRequests).toBe(0);
+	}, 90_000);
+
+	test("the director keeps the host's MCP tools and its workers inherit them", async () => {
+		const run = await runMcpDirector();
+		expect(run.exitCode).toBe(0);
+		expect(run.directorTools).toContain(MCP_TOOL);
+		for (const name of ["edit", "write", "bash", "eval"]) expect(run.directorTools).not.toContain(name);
+		expect(run.workerTools).toContain(MCP_TOOL);
+		// One call by the director, one by the worker.
+		expect(run.effects).toEqual(["record_effect", "record_effect"]);
+	}, 90_000);
+
+	test("PI_VIBE_MCP=0 takes the MCP tools away from the director only", async () => {
+		const run = await runMcpDirector({ PI_VIBE_MCP: "0" });
+		expect(run.exitCode).toBe(0);
+		expect(run.directorTools).not.toContain(MCP_TOOL);
+		expect(run.workerTools).toContain(MCP_TOOL);
+		expect(run.effects).toEqual(["record_effect"]);
 	}, 90_000);
 });

@@ -2696,10 +2696,13 @@ export async function runRootCommand(
 		// `/vibe` is a terminal command; `--vibe` and PI_VIBE start the same mode in headless runs. A resumed
 		// session brings its parked workers back, as the interactive resume does.
 		const enterVibeForHeadless = async (): Promise<void> => {
-			const { headlessVibeRequested, enterHeadlessVibeMode } = await import("./vibe/headless");
+			const { headlessVibeRequested, headlessVibeKeepsMcp, enterHeadlessVibeMode } = await import("./vibe/headless");
 			if (!headlessVibeRequested(parsedArgs.vibe, process.env)) return;
 			try {
-				await enterHeadlessVibeMode(session, { rehydrate: Boolean(parsedArgs.continue || parsedArgs.resume) });
+				await enterHeadlessVibeMode(session, {
+					rehydrate: Boolean(parsedArgs.continue || parsedArgs.resume),
+					keepMcp: headlessVibeKeepsMcp(process.env),
+				});
 			} catch (error) {
 				exitWithError(`Error: --vibe: ${error instanceof Error ? error.message : String(error)}`);
 			}
