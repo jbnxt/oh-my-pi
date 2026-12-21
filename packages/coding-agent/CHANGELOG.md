@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- Added `--vibe` (and `PI_VIBE=1`) to start print, JSON and RPC sessions in vibe mode, the headless counterpart of the interactive `/vibe` command.
+
 ## [19.4.9] - 2026-12-08
 
 ### Breaking Changes

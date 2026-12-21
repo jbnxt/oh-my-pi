@@ -1854,6 +1854,9 @@ export async function runRootCommand(
 		if (isInteractive) claimTerminal();
 		// Before session resolution, so a usage error leaves no forked/imported transcript behind.
 		validateGoalLaunch(parsedArgs, isInteractive);
+		if (parsedArgs.vibe && isInteractive) {
+			exitWithError("Error: --vibe starts print, JSON and RPC runs in vibe mode; in the terminal use /vibe");
+		}
 		validateRestoreLaunch(parsedArgs, isInteractive);
 		// An argv prompt is settled only by the post-extension reparse; fail early only when unambiguous.
 		const autoPrintNeedsArgPrompt = autoPrint && pipedInput === undefined;
@@ -2630,7 +2633,19 @@ export async function runRootCommand(
 			postmortem.register("settings-file-watcher", () => settingsInstance.stopWatching(), { exitOnly: true });
 		}
 
+		// `/vibe` is a terminal command; `--vibe` and PI_VIBE start the same mode in headless runs. A resumed
+		// session brings its parked workers back, as the interactive resume does.
+		const enterVibeForHeadless = async (): Promise<void> => {
+			const { headlessVibeRequested, enterHeadlessVibeMode } = await import("./vibe/headless");
+			if (!headlessVibeRequested(parsedArgs.vibe, process.env)) return;
+			try {
+				await enterHeadlessVibeMode(session, { rehydrate: Boolean(parsedArgs.continue || parsedArgs.resume) });
+			} catch (error) {
+				exitWithError(`Error: --vibe: ${error instanceof Error ? error.message : String(error)}`);
+			}
+		};
 		if (isRpcMode(mode)) {
+			await enterVibeForHeadless();
 			const { runRpcMode } = await import("./modes/rpc/rpc-mode");
 			stopStartupWatchdog();
 			logger.endTiming();
@@ -2695,6 +2710,7 @@ export async function runRootCommand(
 				startupLease?.dispose();
 			}
 		} else {
+			await enterVibeForHeadless();
 			stopStartupWatchdog();
 			// PI_TIMING prints the tree after the run; otherwise stop recording so subagents do not grow it.
 			if (!$env.PI_TIMING) logger.endTiming();
