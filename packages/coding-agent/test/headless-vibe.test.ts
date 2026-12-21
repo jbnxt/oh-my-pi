@@ -261,6 +261,88 @@ async function runMcpDirector(
 	}
 }
 
+/** A director that tries to start two workers when at most one may be alive; returns what the second spawn answered. */
+async function runWorkerLimitDirector(
+	limit: string,
+): Promise<{ exitCode: number; secondSpawn: string; workerRequests: number }> {
+	using tempDir = TempDir.createSync("omp-headless-vibe-limit-");
+	const observed = { exitCode: -1, secondSpawn: "", workerRequests: 0 };
+	let step = 0;
+	const server = Bun.serve({
+		hostname: "127.0.0.1",
+		port: 0,
+		async fetch(request) {
+			const body = (await request.json()) as ChatRequest;
+			const tools = (body.tools ?? []).map(tool => tool.function.name);
+			if (!tools.includes("vibe_spawn")) {
+				if (!tools.includes("bash") && !tools.includes("read")) return say("title");
+				observed.workerRequests++;
+				return say("worker done");
+			}
+			step++;
+			if (step === 1) return toolCall("vibe_spawn", { cli: "fast", name: "w1", prompt: "reply ready" });
+			if (step === 2) return toolCall("vibe_spawn", { cli: "fast", name: "w2", prompt: "reply ready" });
+			if (step === 3) {
+				observed.secondSpawn =
+					body.messages
+						.filter(message => message.role === "tool")
+						.map(text)
+						.at(-1) ?? "";
+				return toolCall("vibe_wait", { timeout: 20000 });
+			}
+			return say("director finished");
+		},
+	});
+	try {
+		const agentDir = tempDir.join("home", ".omp", "agent");
+		await Bun.write(
+			path.join(agentDir, "models.yml"),
+			JSON.stringify({
+				providers: {
+					fake: {
+						baseUrl: `${server.url.origin}/v1`,
+						api: "openai-completions",
+						auth: "none",
+						models: [
+							{ id: "m", name: "M", reasoning: false, input: ["text"], contextWindow: 131072, maxTokens: 1024 },
+						],
+					},
+				},
+			}),
+		);
+		await Bun.write(
+			path.join(agentDir, "config.yml"),
+			JSON.stringify({
+				modelRoles: { default: "fake/m", smol: "fake/m", task: "fake/m" },
+				retry: { enabled: false },
+				compaction: { enabled: false },
+			}),
+		);
+		const proc = Bun.spawn(
+			[process.execPath, cliEntry, "--no-title", "--no-lsp", "--no-extensions", "-p", "--vibe", "go"],
+			{
+				cwd: tempDir.path(),
+				env: {
+					PATH: process.env.PATH,
+					HOME: tempDir.join("home"),
+					USERPROFILE: tempDir.join("home"),
+					TMPDIR: process.env.TMPDIR,
+					NO_COLOR: "1",
+					PI_TEST_RUNTIME: "1",
+					PI_VIBE_MAX_WORKERS: limit,
+				},
+				stdin: "ignore",
+				stdout: "ignore",
+				stderr: "ignore",
+			},
+		);
+		observed.exitCode = await proc.exited;
+		return observed;
+	} finally {
+		server.stop(true);
+	}
+}
+
 describe("headless vibe mode", () => {
 	test("--vibe gives a print run the director toolset and persistent workers", async () => {
 		const run = await runDirector(["--vibe"]);
@@ -310,5 +392,16 @@ describe("headless vibe mode", () => {
 		expect(run.directorTools).not.toContain(MCP_TOOL);
 		expect(run.workerTools).toContain(MCP_TOOL);
 		expect(run.effects).toEqual(["record_effect"]);
+	}, 90_000);
+
+	test("PI_VIBE_MAX_WORKERS refuses a spawn beyond the cap and explains how to continue", async () => {
+		const run = await runWorkerLimitDirector("1");
+		expect(run.exitCode).toBe(0);
+		expect(run.secondSpawn).toContain("Vibe worker limit reached (1 live workers)");
+		expect(run.secondSpawn).toContain("vibe_send");
+		expect(run.workerRequests).toBe(1);
+		const open = await runWorkerLimitDirector("2");
+		expect(open.secondSpawn).not.toContain("limit reached");
+		expect(open.workerRequests).toBe(2);
 	}, 90_000);
 });

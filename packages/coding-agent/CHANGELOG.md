@@ -13,6 +13,7 @@
 - Connect Sarvam Token Factory models with `/login sarvam` or `SARVAM_API_KEY` ([#22986](https://github.com/can1357/oh-my-pi/pull/22986) by [@vikashmaddi-sarvam](https://github.com/vikashmaddi-sarvam))
 - Desktop and Chrome relay cursors now show the acting agent's colors. Choose a light or dark arrow with `tools.agentCursorStyle` ([#23503](https://github.com/can1357/oh-my-pi/pull/23503) by [@will-bogusz](https://github.com/will-bogusz))
 - Added `--vibe` (and `PI_VIBE=1`) to start print, JSON and RPC sessions in vibe mode, the headless counterpart of the interactive `/vibe` command. A headless director keeps the active MCP tools (`PI_VIBE_MCP=0` removes them).
+- Added `--vibe` (and `PI_VIBE=1`) to start print, JSON and RPC sessions in vibe mode, the headless counterpart of the interactive `/vibe` command. A headless director keeps the active MCP tools (`PI_VIBE_MCP=0` removes them), and `PI_VIBE_MAX_WORKERS=<n>` caps the live workers of a vibe session.
 
 ### Changed
 

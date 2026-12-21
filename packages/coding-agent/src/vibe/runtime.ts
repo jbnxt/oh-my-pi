@@ -83,6 +83,14 @@ interface VibeTraceEntry {
 const TURN_TRACE_CAP = 40;
 /** Cap on a single rendered trace line. */
 const TRACE_LINE_MAX = 120;
+/** Environment cap on live workers per vibe session; unset or invalid means no cap. */
+export const VIBE_MAX_WORKERS_ENV = "PI_VIBE_MAX_WORKERS";
+
+function configuredMaxWorkers(): number | undefined {
+	const parsed = Number.parseInt(Bun.env[VIBE_MAX_WORKERS_ENV] ?? "", 10);
+	return Number.isInteger(parsed) && parsed > 0 ? parsed : undefined;
+}
+
 /** Default `vibe_wait` window when no timeout was given (ms). */
 const DEFAULT_WAIT_TIMEOUT_MS = 30_000;
 /** Response text cap inside a delivered turn result; full output stays at agent://<id>. */
@@ -830,6 +838,20 @@ export class VibeSessionRegistry {
 	): Promise<VibeSpawnOutcome> {
 		if (this.#terminatedScopes.has(scopeKey(scope, ""))) {
 			throw new ToolError("Vibe mode has exited; enter Vibe mode again before spawning a worker.");
+		}
+		const maxWorkers = configuredMaxWorkers();
+		if (maxWorkers !== undefined) {
+			let live = 0;
+			for (const record of this.#records.values()) {
+				if (record.ownerId === scope.ownerId && record.parentSessionId === scope.parentSessionId) {
+					if (!record.killed && record.state !== "dead") live++;
+				}
+			}
+			if (live >= maxWorkers) {
+				throw new ToolError(
+					`Vibe worker limit reached (${maxWorkers} live workers). Reuse an idle worker with vibe_send, or vibe_kill one that is finished, then spawn again.`,
+				);
+			}
 		}
 		const manager = this.#manager(session);
 		const { agent, modelOverride, modelRole } = this.#resolveWorker(session, args.cli);
